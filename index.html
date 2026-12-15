@@ -12,12 +12,18 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <div class="bg-stage" id="bg-stage" aria-hidden="true">
+    <div class="bg-layer" id="bg-layer-0"></div>
+    <div class="bg-layer" id="bg-layer-1"></div>
+    <div class="bg-veil"></div>
+  </div>
   <main class="shell">
     <header class="topbar">
       <a class="brand" href="#" aria-label="Our Space home">our space<span>♡</span></a>
       <div class="top-actions">
         <span class="today" id="today-label"></span>
         <span class="member-badge hidden" id="member-badge"></span>
+        <button class="text-button hidden" id="backdrop-button" type="button" title="Manage background photos">Backdrop</button>
         <button class="icon-button hidden" id="notification-button" aria-label="Notifications" title="Notifications">
           ♡<span class="notification-dot hidden" id="notification-dot"></span>
         </button>
@@ -194,6 +200,49 @@
 
     <footer>made of little moments <span>♡</span></footer>
   </main>
+
+  <div class="modal-backdrop hidden" id="backdrop-modal" role="dialog" aria-modal="true" aria-labelledby="backdrop-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">SHUFFLED BACKGROUND</p>
+          <h2 id="backdrop-modal-title">Our photos</h2>
+        </div>
+        <div class="modal-header-actions">
+          <span class="pill expires" id="backdrop-count">0 / 10 photos</span>
+          <button class="icon-button" id="backdrop-close-button" type="button" aria-label="Close backdrop settings">×</button>
+        </div>
+      </div>
+
+      <p class="section-note">Upload up to 10 favorite photos. They stay private to just the two of us and shuffle softly in the background.</p>
+
+      <label class="upload-box backdrop-upload-box" id="backdrop-upload-box">
+        <span class="upload-icon">＋</span>
+        <strong id="backdrop-upload-title">Add background photos</strong>
+        <small>Select one or more images (up to 10 total)</small>
+        <input id="backdrop-file-input" type="file" accept="image/*" multiple />
+      </label>
+
+      <div class="backdrop-controls">
+        <label class="interval-control" for="backdrop-interval">
+          <span>Change every</span>
+          <select id="backdrop-interval">
+            <option value="8000">8 seconds</option>
+            <option value="12000" selected>12 seconds</option>
+            <option value="20000">20 seconds</option>
+            <option value="30000">30 seconds</option>
+            <option value="60000">1 minute</option>
+          </select>
+        </label>
+        <button class="text-button" id="backdrop-shuffle-now" type="button">Shuffle now</button>
+      </div>
+
+      <div class="backdrop-grid" id="backdrop-grid">
+        <div class="empty">No background photos yet. Add up to 10 to start shuffling ♡</div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>

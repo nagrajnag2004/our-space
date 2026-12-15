@@ -1,6 +1,9 @@
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 1600;
 const SIGNED_URL_TTL_SECONDS = 3600;
+const MAX_BACKDROP_PHOTOS = 10;
+const BACKDROP_INTERVAL_KEY = "our-space-bg-interval";
+const DEFAULT_BACKDROP_INTERVAL_MS = 12000;
 
 let supabaseClient = null;
 let currentSession = null;
@@ -9,13 +12,29 @@ let realtimeChannel = null;
 let unreadPartnerUpdates = 0;
 let authCheckSeq = 0;
 
+let bgTimer = null;
+let bgQueue = [];
+let bgActiveLayer = 0;
+let bgCurrentPath = null;
+let bgIntervalMs = loadBackdropInterval();
+
 const state = {
   reels: [],
   daily: [],
-  photos: []
+  photos: [],
+  backgrounds: []
 };
 
 const signedUrlCache = new Map();
+
+function loadBackdropInterval() {
+  try {
+    const val = Number(localStorage.getItem(BACKDROP_INTERVAL_KEY));
+    return [8000, 12000, 20000, 30000, 60000].includes(val) ? val : DEFAULT_BACKDROP_INTERVAL_MS;
+  } catch {
+    return DEFAULT_BACKDROP_INTERVAL_MS;
+  }
+}
 
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, (c) => ({
@@ -85,6 +104,7 @@ function setViewState(viewName) {
   const deniedGate = document.getElementById("denied-gate");
   const appContent = document.getElementById("app-content");
   const badge = document.getElementById("member-badge");
+  const backdropBtn = document.getElementById("backdrop-button");
   const notifBtn = document.getElementById("notification-button");
   const signoutBtn = document.getElementById("signout-button");
 
@@ -94,8 +114,12 @@ function setViewState(viewName) {
 
   const isAuthorized = viewName === "app";
   badge.classList.toggle("hidden", !isAuthorized);
+  backdropBtn.classList.toggle("hidden", !isAuthorized);
   notifBtn.classList.toggle("hidden", !isAuthorized);
   signoutBtn.classList.toggle("hidden", !isAuthorized);
+  if (!isAuthorized) {
+    document.getElementById("backdrop-modal").classList.add("hidden");
+  }
 }
 
 function applyColumnPermissions(role) {
@@ -205,6 +229,139 @@ function renderAll() {
     renderDaily(person);
     renderPhotos(person);
   });
+  renderBackdropManager();
+}
+
+function shufflePaths(paths, avoidFirst) {
+  const arr = [...paths];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  if (arr.length > 1 && avoidFirst && arr[0] === avoidFirst) {
+    [arr[0], arr[arr.length - 1]] = [arr[arr.length - 1], arr[0]];
+  }
+  return arr;
+}
+
+function stopBackdropPlayback() {
+  clearInterval(bgTimer);
+  bgTimer = null;
+  bgQueue = [];
+  bgCurrentPath = null;
+  document.body.classList.remove("has-backdrop");
+  document.getElementById("bg-layer-0").classList.remove("active");
+  document.getElementById("bg-layer-1").classList.remove("active");
+  document.getElementById("bg-layer-0").style.backgroundImage = "";
+  document.getElementById("bg-layer-1").style.backgroundImage = "";
+}
+
+function showBackdropPath(path) {
+  const cached = signedUrlCache.get(path);
+  if (!cached?.url) return;
+
+  const targetUrl = cached.url;
+  const loader = new Image();
+  loader.onload = () => {
+    if (!currentRole) return;
+    const nextLayerIndex = 1 - bgActiveLayer;
+    const nextLayer = document.getElementById(`bg-layer-${nextLayerIndex}`);
+    const prevLayer = document.getElementById(`bg-layer-${bgActiveLayer}`);
+
+    nextLayer.style.backgroundImage = `url("${targetUrl}")`;
+    // Force reflow so transform/opacity transition starts cleanly on the newly revealed layer.
+    void nextLayer.offsetWidth;
+    nextLayer.classList.add("active");
+    prevLayer.classList.remove("active");
+
+    bgActiveLayer = nextLayerIndex;
+    bgCurrentPath = path;
+    document.body.classList.add("has-backdrop");
+    renderBackdropManager();
+  };
+  loader.src = targetUrl;
+}
+
+function advanceBackdrop() {
+  const validPaths = state.backgrounds
+    .map((b) => b.storage_path)
+    .filter((path) => Boolean(signedUrlCache.get(path)?.url));
+
+  if (validPaths.length === 0) {
+    stopBackdropPlayback();
+    return;
+  }
+
+  if (validPaths.length === 1) {
+    if (bgCurrentPath !== validPaths[0]) {
+      showBackdropPath(validPaths[0]);
+    }
+    return;
+  }
+
+  bgQueue = bgQueue.filter((path) => validPaths.includes(path));
+  if (bgQueue.length === 0) {
+    bgQueue = shufflePaths(validPaths, bgCurrentPath);
+  }
+
+  const nextPath = bgQueue.shift();
+  showBackdropPath(nextPath);
+}
+
+function restartBackdropTimer() {
+  clearInterval(bgTimer);
+  bgTimer = null;
+  if (!currentRole || state.backgrounds.length <= 1) return;
+  bgTimer = setInterval(() => {
+    if (document.visibilityState === "visible") {
+      advanceBackdrop();
+    }
+  }, bgIntervalMs);
+}
+
+function syncBackdropPlayback() {
+  if (!currentRole || state.backgrounds.length === 0) {
+    stopBackdropPlayback();
+    return;
+  }
+
+  const validPaths = state.backgrounds.map((b) => b.storage_path);
+  if (!bgCurrentPath || !validPaths.includes(bgCurrentPath)) {
+    bgQueue = shufflePaths(validPaths, null);
+    advanceBackdrop();
+  }
+  restartBackdropTimer();
+}
+
+function renderBackdropManager() {
+  const countEl = document.getElementById("backdrop-count");
+  const gridEl = document.getElementById("backdrop-grid");
+  const uploadBox = document.getElementById("backdrop-upload-box");
+  const fileInput = document.getElementById("backdrop-file-input");
+  const uploadTitle = document.getElementById("backdrop-upload-title");
+  const shuffleBtn = document.getElementById("backdrop-shuffle-now");
+  if (!countEl || !gridEl) return;
+
+  const count = state.backgrounds.length;
+  const full = count >= MAX_BACKDROP_PHOTOS;
+
+  countEl.textContent = `${count} / ${MAX_BACKDROP_PHOTOS} photos`;
+  uploadBox.classList.toggle("disabled", full);
+  fileInput.disabled = full;
+  uploadTitle.textContent = full ? "10 photos reached (remove one to swap)" : "Add background photos";
+  shuffleBtn.disabled = count < 2;
+
+  gridEl.innerHTML = count
+    ? state.backgrounds.map((item) => {
+        const cached = signedUrlCache.get(item.storage_path);
+        const isCurrent = item.storage_path === bgCurrentPath;
+        return `
+          <div class="backdrop-thumb ${isCurrent ? "current" : ""}">
+            ${cached?.url ? `<img src="${escapeHTML(cached.url)}" alt="Shared backdrop photo" loading="lazy" />` : ""}
+            <button class="backdrop-remove" type="button" data-delete="backdrop" data-id="${escapeHTML(item.id)}" data-path="${escapeHTML(item.storage_path)}" aria-label="Remove background photo">×</button>
+          </div>`;
+      }).join("")
+    : `<div class="empty">No background photos yet. Add up to 10 to start shuffling ♡</div>`;
 }
 
 async function ensureSignedUrls(photos) {
@@ -235,13 +392,14 @@ async function ensureSignedUrls(photos) {
 async function refreshData() {
   if (!supabaseClient || !currentRole) return;
 
-  const [reelsRes, dailyRes, photosRes] = await Promise.all([
+  const [reelsRes, dailyRes, photosRes, backgroundsRes] = await Promise.all([
     supabaseClient.from("reels").select("*").order("created_at", { ascending: false }),
     supabaseClient.from("daily_posts").select("*").order("created_at", { ascending: false }),
-    supabaseClient.from("daily_photos").select("*").order("created_at", { ascending: false })
+    supabaseClient.from("daily_photos").select("*").order("created_at", { ascending: false }),
+    supabaseClient.from("background_photos").select("*").order("created_at", { ascending: false })
   ]);
 
-  if (reelsRes.error || dailyRes.error || photosRes.error) {
+  if (reelsRes.error || dailyRes.error || photosRes.error || backgroundsRes.error) {
     toast("Could not refresh right now.");
     return;
   }
@@ -249,9 +407,11 @@ async function refreshData() {
   state.reels = reelsRes.data || [];
   state.daily = dailyRes.data || [];
   state.photos = photosRes.data || [];
+  state.backgrounds = backgroundsRes.data || [];
 
-  await ensureSignedUrls(state.photos);
+  await ensureSignedUrls([...state.photos, ...state.backgrounds]);
   renderAll();
+  syncBackdropPlayback();
 }
 
 function updateNotificationIndicator() {
@@ -284,6 +444,7 @@ function subscribeRealtime() {
     .on("postgres_changes", { event: "*", schema: "public", table: "reels" }, (p) => handleChange(p, "reel"))
     .on("postgres_changes", { event: "*", schema: "public", table: "daily_posts" }, (p) => handleChange(p, "thought"))
     .on("postgres_changes", { event: "*", schema: "public", table: "daily_photos" }, (p) => handleChange(p, "photo"))
+    .on("postgres_changes", { event: "*", schema: "public", table: "background_photos" }, () => refreshData())
     .subscribe();
 }
 
@@ -299,9 +460,11 @@ async function handleSession(session) {
 
   if (!session) {
     unsubscribeRealtime();
+    stopBackdropPlayback();
     state.reels = [];
     state.daily = [];
     state.photos = [];
+    state.backgrounds = [];
     signedUrlCache.clear();
     setViewState("auth");
     return;
@@ -316,6 +479,7 @@ async function handleSession(session) {
   const role = member?.role || null;
   if (error || !role) {
     unsubscribeRealtime();
+    stopBackdropPlayback();
     document.getElementById("denied-email").textContent = session.user?.email || "unknown account";
     setViewState("denied");
     return;
@@ -571,7 +735,11 @@ function bindUIEvents() {
 
     const type = button.dataset.delete;
     const itemId = button.dataset.id;
-    const table = type === "reel" ? "reels" : type === "daily" ? "daily_posts" : "daily_photos";
+    const table =
+      type === "reel" ? "reels" :
+      type === "daily" ? "daily_posts" :
+      type === "backdrop" ? "background_photos" :
+      "daily_photos";
 
     button.disabled = true;
     const { error } = await supabaseClient.from(table).delete().eq("id", itemId);
@@ -581,13 +749,109 @@ function bindUIEvents() {
       return;
     }
 
-    if (type === "photo" && button.dataset.path) {
+    if ((type === "photo" || type === "backdrop") && button.dataset.path) {
       await supabaseClient.storage.from("moments").remove([button.dataset.path]);
       signedUrlCache.delete(button.dataset.path);
     }
 
     await refreshData();
     toast("Removed from your space.");
+  });
+
+  const backdropModal = document.getElementById("backdrop-modal");
+  const openBackdropModal = () => {
+    renderBackdropManager();
+    backdropModal.classList.remove("hidden");
+  };
+  const closeBackdropModal = () => backdropModal.classList.add("hidden");
+
+  document.getElementById("backdrop-button").addEventListener("click", openBackdropModal);
+  document.getElementById("backdrop-close-button").addEventListener("click", closeBackdropModal);
+  backdropModal.addEventListener("click", (event) => {
+    if (event.target === backdropModal) closeBackdropModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !backdropModal.classList.contains("hidden")) {
+      closeBackdropModal();
+    }
+  });
+
+  const intervalSelect = document.getElementById("backdrop-interval");
+  intervalSelect.value = String(bgIntervalMs);
+  intervalSelect.addEventListener("change", () => {
+    bgIntervalMs = Number(intervalSelect.value) || DEFAULT_BACKDROP_INTERVAL_MS;
+    try {
+      localStorage.setItem(BACKDROP_INTERVAL_KEY, String(bgIntervalMs));
+    } catch {
+      // Ignore storage errors in private browsing.
+    }
+    restartBackdropTimer();
+    toast("Backdrop shuffle speed updated ♡");
+  });
+
+  document.getElementById("backdrop-shuffle-now").addEventListener("click", () => {
+    advanceBackdrop();
+    restartBackdropTimer();
+  });
+
+  const backdropFileInput = document.getElementById("backdrop-file-input");
+  backdropFileInput.addEventListener("change", async () => {
+    if (!currentRole) return;
+    const chosen = Array.from(backdropFileInput.files || []).filter((f) => f.type.startsWith("image/"));
+    backdropFileInput.value = "";
+    if (chosen.length === 0) return;
+
+    const remaining = Math.max(0, MAX_BACKDROP_PHOTOS - state.backgrounds.length);
+    if (remaining === 0) {
+      toast("You already have 10 background photos.");
+      return;
+    }
+
+    const batch = chosen.slice(0, remaining);
+    if (chosen.length > remaining) {
+      toast(`Uploading ${batch.length} photo(s) to reach the 10-photo limit.`);
+    } else {
+      toast(`Uploading ${batch.length} backdrop photo${batch.length > 1 ? "s" : ""}…`);
+    }
+
+    let uploadedCount = 0;
+    for (const file of batch) {
+      const uploadFile = await compressImage(file);
+      if (uploadFile.size > MAX_IMAGE_BYTES) {
+        toast(`Skipped ${file.name} (over 5 MB).`);
+        continue;
+      }
+
+      const ext = (uploadFile.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const fileId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const storagePath = `backgrounds/${fileId}.${ext}`;
+
+      const { error: uploadError } = await supabaseClient.storage
+        .from("moments")
+        .upload(storagePath, uploadFile, { contentType: uploadFile.type, upsert: false });
+
+      if (uploadError) {
+        toast("Upload failed: " + uploadError.message);
+        continue;
+      }
+
+      const { error: insertError } = await supabaseClient
+        .from("background_photos")
+        .insert({ person: currentRole, storage_path: storagePath });
+
+      if (insertError) {
+        await supabaseClient.storage.from("moments").remove([storagePath]);
+        toast("Reached the 10-photo backdrop limit.");
+        break;
+      }
+
+      uploadedCount += 1;
+    }
+
+    if (uploadedCount > 0) {
+      await refreshData();
+      toast(`${uploadedCount} backdrop photo${uploadedCount > 1 ? "s" : ""} added ♡`);
+    }
   });
 }
 

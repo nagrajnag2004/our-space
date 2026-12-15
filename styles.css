@@ -4,12 +4,17 @@
   --cream: #fffaf5; --pink: #fff0f2; --line: #f0e3df; --white: #fff;
   --shadow: 0 14px 40px rgba(119, 75, 86, .07);
 }
-body { margin: 0; background: radial-gradient(circle at 10% 0%, #fff0f3 0, transparent 34%), var(--cream); color: var(--ink); font-family: "DM Sans", sans-serif; min-height: 100vh; }
-button, input, textarea { font: inherit; }
+body { margin: 0; background: radial-gradient(circle at 10% 0%, #fff0f3 0, transparent 34%), var(--cream); color: var(--ink); font-family: "DM Sans", sans-serif; min-height: 100vh; position: relative; }
+button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .58; }
 .hidden { display: none !important; }
-.shell { width: min(1080px, calc(100% - 36px)); margin: 0 auto; }
+.bg-stage { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity .9s ease; }
+body.has-backdrop .bg-stage { opacity: 1; }
+.bg-layer { position: absolute; inset: -18px; background-size: cover; background-position: center; opacity: 0; transform: scale(1.04); transition: opacity 1.4s ease-in-out, transform 14s ease-out; will-change: opacity, transform; }
+.bg-layer.active { opacity: 1; transform: scale(1); }
+.bg-veil { position: absolute; inset: 0; background: radial-gradient(circle at 15% 0%, rgba(255, 240, 243, .62) 0, transparent 48%), linear-gradient(180deg, rgba(255, 250, 245, .74) 0%, rgba(255, 246, 248, .66) 55%, rgba(255, 250, 245, .82) 100%); }
+.shell { position: relative; z-index: 1; width: min(1080px, calc(100% - 36px)); margin: 0 auto; }
 .topbar { height: 76px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); gap: 12px; }
 .brand { text-decoration: none; color: var(--ink); font-family: "Playfair Display", serif; font-size: 25px; font-weight: 700; letter-spacing: -.7px; }
 .brand span, footer span { color: var(--rose); margin-left: 4px; }
@@ -54,7 +59,7 @@ h2 { font-size: 30px; margin: 0; }
 .permanent { color: #8c8a72; background: #f4f1e5; }
 .expires { color: #a66d7c; background: #fcebef; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.person-column { background: rgba(255,255,255,.83); border: 1px solid var(--line); border-radius: 20px; padding: 20px; box-shadow: var(--shadow); min-width: 0; }
+.person-column { background: rgba(255,255,255,.83); border: 1px solid var(--line); border-radius: 20px; padding: 20px; box-shadow: var(--shadow); min-width: 0; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .person-heading { display: flex; align-items: center; gap: 11px; margin-bottom: 17px; }
 .avatar { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-family: "Playfair Display", serif; font-size: 18px; flex: 0 0 auto; }
 .her-avatar { background: #fbe5eb; color: #bd7189; }
@@ -90,8 +95,29 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.55; }
 .photo-card img { width: 100%; max-height: 300px; object-fit: cover; border-radius: 9px; display: block; }
 .photo-caption { font-size: 12px; margin: 9px 0 0; }
 footer { text-align: center; color: #b5a4a5; font-size: 11px; padding: 42px 0 28px; }
-.toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; background: #514247; color: white; padding: 11px 16px; border-radius: 99px; font-size: 12px; transition: .2s; box-shadow: var(--shadow); z-index: 50; }
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; background: #514247; color: white; padding: 11px 16px; border-radius: 99px; font-size: 12px; transition: .2s; box-shadow: var(--shadow); z-index: 70; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+.modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(73, 61, 64, .34); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: grid; place-items: center; padding: 18px; }
+.modal-card { width: min(600px, 100%); max-height: 88vh; overflow-y: auto; background: rgba(255, 252, 250, .97); border: 1px solid var(--line); border-radius: 22px; padding: 24px; box-shadow: 0 24px 60px rgba(73, 61, 64, .2); }
+.modal-header { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 14px; }
+.modal-header h2 { font-size: 26px; }
+.modal-header-actions { display: flex; align-items: center; gap: 8px; }
+.backdrop-upload-box { min-height: 104px; margin-bottom: 14px; }
+.backdrop-controls { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.interval-control { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.interval-control select { border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; background: white; color: var(--ink); font-size: 12px; outline: none; }
+.backdrop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.backdrop-grid .empty { grid-column: 1 / -1; }
+.backdrop-thumb { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; border: 2px solid transparent; background: #f8eff1; }
+.backdrop-thumb.current { border-color: var(--rose); box-shadow: 0 0 0 2px rgba(217, 141, 163, .22); }
+.backdrop-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.backdrop-remove { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: rgba(73, 61, 64, .78); color: white; font-size: 14px; line-height: 1; display: grid; place-items: center; }
+.backdrop-remove:hover { background: var(--rose-dark); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-layer { transition: opacity .4s ease; transform: none !important; }
+}
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 @media (max-width: 680px) {
   .shell { width: min(100% - 22px, 520px); }

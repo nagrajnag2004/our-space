@@ -208,6 +208,64 @@ create policy "Member can delete own moments photos"
     and (storage.foldername(name))[1] = private.current_member_role()
   );
 
+-- 5b. Shared background photos (up to 10 photos shuffled across the page)
+create table if not exists public.background_photos (
+  id uuid primary key default gen_random_uuid(),
+  person text not null check (person in ('her', 'me')),
+  storage_path text not null unique,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists background_photos_created_at_idx on public.background_photos (created_at desc);
+
+alter table public.background_photos enable row level security;
+
+drop policy if exists "Members can read background photos" on public.background_photos;
+create policy "Members can read background photos"
+  on public.background_photos
+  for select
+  to authenticated
+  using (private.current_member_role() is not null);
+
+drop policy if exists "Members can insert up to 10 background photos" on public.background_photos;
+create policy "Members can insert up to 10 background photos"
+  on public.background_photos
+  for insert
+  to authenticated
+  with check (
+    person = private.current_member_role()
+    and (select count(*) from public.background_photos) < 10
+  );
+
+drop policy if exists "Members can delete background photos" on public.background_photos;
+create policy "Members can delete background photos"
+  on public.background_photos
+  for delete
+  to authenticated
+  using (private.current_member_role() is not null);
+
+drop policy if exists "Members can upload shared background photos" on storage.objects;
+create policy "Members can upload shared background photos"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'moments'
+    and private.current_member_role() is not null
+    and (storage.foldername(name))[1] = 'backgrounds'
+  );
+
+drop policy if exists "Members can delete shared background photos" on storage.objects;
+create policy "Members can delete shared background photos"
+  on storage.objects
+  for delete
+  to authenticated
+  using (
+    bucket_id = 'moments'
+    and private.current_member_role() is not null
+    and (storage.foldername(name))[1] = 'backgrounds'
+  );
+
 -- 6. Enable Realtime updates so moments appear live on both phones
 do $$
 begin
@@ -230,5 +288,12 @@ begin
     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'daily_photos'
   ) then
     alter publication supabase_realtime add table public.daily_photos;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'background_photos'
+  ) then
+    alter publication supabase_realtime add table public.background_photos;
   end if;
 end $$;
